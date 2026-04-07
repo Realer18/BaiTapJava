@@ -1,0 +1,910 @@
+package BaiGiang.GUI;
+
+import javax.swing.*;
+import javax.swing.event.DocumentEvent;
+import javax.swing.event.DocumentListener;
+import javax.swing.table.DefaultTableCellRenderer;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.table.JTableHeader;
+import javax.swing.table.TableRowSorter;
+import java.awt.*;
+import java.awt.event.*;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.List;
+import java.util.Timer;
+
+public class NetCafeGUI {
+
+    // ───────── COLOR PALETTE (matching reference UI) ─────────
+    static Color BG_APP        = new Color(240, 242, 245);
+    static Color BG_PANEL      = Color.WHITE;
+    static Color SIDEBAR_BG    = new Color(30, 42, 56);       // dark navy sidebar
+    static Color SIDEBAR_HOVER = new Color(44, 62, 80);
+    static Color SIDEBAR_ACTIVE= new Color(22, 160, 133);     // teal active
+    static Color HEADER_BG     = new Color(22, 160, 133);     // teal header
+    static Color TEXT_MAIN     = new Color(44,  62,  80);
+    static Color TEXT_LIGHT    = new Color(127, 140, 141);
+    static Color TEXT_WHITE    = Color.WHITE;
+    static Color C_BLUE        = new Color(52,  152, 219);
+    static Color C_GREEN       = new Color(39,  174, 96);
+    static Color C_RED         = new Color(231, 76,  60);
+    static Color C_ORANGE      = new Color(230, 126, 34);
+    static Color C_PURPLE      = new Color(142, 68,  173);
+    static Color C_TEAL        = new Color(22,  160, 133);
+    static Color TABLE_HEADER  = new Color(22, 160, 133);
+    static Color TABLE_ROW_ALT = new Color(248, 250, 252);
+    static Color BORDER_COLOR  = new Color(220, 225, 230);
+
+    // ───────── SHARED DATA MODELS ─────────
+    static DefaultTableModel accountModel;
+    static DefaultTableModel txModel;
+    static DefaultTableModel pcModel;
+
+    static int[] accIdSeq = {1001};
+    static String currentCashier = "Admin";
+
+    static DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss");
+    static DateTimeFormatter T_FMT  = DateTimeFormatter.ofPattern("HH:mm:ss");
+
+    // Sidebar nav items
+    static String[] NAV_LABELS = {"👤  Accounts", "💰  Top-Up", "🖥  PCs", "🔍  Search", "📊  Dashboard"};
+    static JPanel[] navItems   = new JPanel[5];
+    static int activeTab = 0;
+
+    // ───────── MAIN ─────────
+    public static void main(String[] args) {
+        try {
+            UIManager.setLookAndFeel(UIManager.getCrossPlatformLookAndFeelClassName());
+        } catch (Exception ignored) {}
+        SwingUtilities.invokeLater(NetCafeGUI::buildUI);
+    }
+
+    // ───────── UI BUILDER ─────────
+    private static void buildUI() {
+        JFrame frame = new JFrame("NET CAFE MANAGEMENT");
+        frame.setSize(1200, 780);
+        frame.setLocationRelativeTo(null);
+        frame.setDefaultCloseOperation(JFrame.EXIT_ON_CLOSE);
+
+        // Init models
+        accountModel = new DefaultTableModel(
+                new String[]{"ID","Username","Password","Balance ($)","Status","Note"}, 0) {
+            public boolean isCellEditable(int r, int c) { return false; }
+        };
+        txModel = new DefaultTableModel(
+                new String[]{"Time","Account","Type","Amount ($)","Balance After ($)","Cashier"}, 0) {
+            public boolean isCellEditable(int r, int c) { return false; }
+        };
+        pcModel = new DefaultTableModel(
+                new String[]{"PC #","Account","Start Time","Duration (min)","Cost ($)","Status"}, 0) {
+            public boolean isCellEditable(int r, int c) { return false; }
+        };
+        for (int i = 1; i <= 20; i++)
+            pcModel.addRow(new Object[]{"PC-" + String.format("%02d", i), "-", "-", 0, 0.0, "Available"});
+
+        // ── Main layout: sidebar + content ──
+        JPanel root = new JPanel(new BorderLayout());
+        frame.setContentPane(root);
+
+        // SIDEBAR
+        JPanel sidebar = buildSidebar();
+        root.add(sidebar, BorderLayout.WEST);
+
+        // CONTENT (CardLayout)
+        JPanel contentArea = new JPanel(new CardLayout());
+        contentArea.setBackground(BG_APP);
+        root.add(contentArea, BorderLayout.CENTER);
+
+        JPanel tabAccounts = new JPanel(null); tabAccounts.setBackground(BG_APP);
+        JPanel tabTopUp    = new JPanel(null); tabTopUp.setBackground(BG_APP);
+        JPanel tabPCs      = new JPanel(null); tabPCs.setBackground(BG_APP);
+        JPanel tabSearch   = new JPanel(null); tabSearch.setBackground(BG_APP);
+        JPanel tabDash     = new JPanel(null); tabDash.setBackground(BG_APP);
+
+        setupAccountsTab(tabAccounts);
+        setupTopUpTab(tabTopUp);
+        setupPCsTab(tabPCs);
+        setupSearchTab(tabSearch);
+        setupDashboardTab(tabDash, contentArea);
+
+        contentArea.add(tabAccounts, "0");
+        contentArea.add(tabTopUp,    "1");
+        contentArea.add(tabPCs,      "2");
+        contentArea.add(tabSearch,   "3");
+        contentArea.add(tabDash,     "4");
+
+        // Wire sidebar nav
+        for (int i = 0; i < 5; i++) {
+            final int idx = i;
+            navItems[i].addMouseListener(new MouseAdapter() {
+                public void mouseClicked(MouseEvent e) {
+                    setActiveTab(idx);
+                    CardLayout cl = (CardLayout) contentArea.getLayout();
+                    cl.show(contentArea, String.valueOf(idx));
+                }
+                public void mouseEntered(MouseEvent e) {
+                    if (activeTab != idx)
+                        navItems[idx].setBackground(SIDEBAR_HOVER);
+                }
+                public void mouseExited(MouseEvent e) {
+                    if (activeTab != idx)
+                        navItems[idx].setBackground(SIDEBAR_BG);
+                }
+            });
+        }
+        setActiveTab(0);
+
+        frame.setVisible(true);
+    }
+
+    private static JPanel buildSidebar() {
+        JPanel sidebar = new JPanel(null);
+        sidebar.setPreferredSize(new Dimension(220, 780));
+        sidebar.setBackground(SIDEBAR_BG);
+
+        // Logo area
+        JPanel logoPanel = new JPanel(null);
+        logoPanel.setBounds(0, 0, 220, 90);
+        logoPanel.setBackground(new Color(22, 160, 133));
+        JLabel logo = new JLabel("☕ NET CAFE", SwingConstants.CENTER);
+        logo.setBounds(0, 15, 220, 35);
+        logo.setFont(new Font("Segoe UI", Font.BOLD, 18));
+        logo.setForeground(Color.WHITE);
+        JLabel sub = new JLabel("MANAGEMENT SYSTEM", SwingConstants.CENTER);
+        sub.setBounds(0, 50, 220, 20);
+        sub.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        sub.setForeground(new Color(178, 235, 242));
+        logoPanel.add(logo);
+        logoPanel.add(sub);
+        sidebar.add(logoPanel);
+
+        // Nav items
+        for (int i = 0; i < NAV_LABELS.length; i++) {
+            JPanel nav = new JPanel(null);
+            nav.setBounds(0, 100 + i * 56, 220, 50);
+            nav.setBackground(SIDEBAR_BG);
+            nav.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+
+            JLabel lbl = new JLabel(NAV_LABELS[i]);
+            lbl.setBounds(20, 0, 190, 50);
+            lbl.setFont(new Font("Segoe UI", Font.PLAIN, 14));
+            lbl.setForeground(new Color(189, 195, 199));
+            nav.add(lbl);
+            sidebar.add(nav);
+            navItems[i] = nav;
+        }
+
+        // Bottom: admin info
+        JPanel adminPanel = new JPanel(null);
+        adminPanel.setBounds(0, 700, 220, 80);
+        adminPanel.setBackground(new Color(22, 32, 44));
+        JLabel adminName = new JLabel("👤  " + currentCashier);
+        adminName.setBounds(15, 10, 190, 22);
+        adminName.setFont(new Font("Segoe UI", Font.BOLD, 13));
+        adminName.setForeground(Color.WHITE);
+        JLabel adminRole = new JLabel("   Administrator");
+        adminRole.setBounds(15, 32, 190, 18);
+        adminRole.setFont(new Font("Segoe UI", Font.PLAIN, 11));
+        adminRole.setForeground(new Color(127, 140, 141));
+        adminPanel.add(adminName);
+        adminPanel.add(adminRole);
+        sidebar.add(adminPanel);
+
+        return sidebar;
+    }
+
+    private static void setActiveTab(int idx) {
+        if (navItems[activeTab] != null) {
+            navItems[activeTab].setBackground(SIDEBAR_BG);
+            ((JLabel)navItems[activeTab].getComponent(0)).setForeground(new Color(189, 195, 199));
+        }
+        activeTab = idx;
+        navItems[activeTab].setBackground(SIDEBAR_ACTIVE);
+        ((JLabel)navItems[activeTab].getComponent(0)).setForeground(Color.WHITE);
+        ((JLabel)navItems[activeTab].getComponent(0)).setFont(new Font("Segoe UI", Font.BOLD, 14));
+    }
+
+    // ══════════════════════════════════════════
+    //  HEADER BAND (per tab)
+    // ══════════════════════════════════════════
+    private static JPanel makeHeader(JPanel panel, String title, String subtitle) {
+        JPanel header = new JPanel(null);
+        header.setBounds(0, 0, 980, 70);
+        header.setBackground(HEADER_BG);
+        JLabel t = new JLabel(title);
+        t.setBounds(30, 12, 600, 28);
+        t.setFont(new Font("Segoe UI", Font.BOLD, 20));
+        t.setForeground(Color.WHITE);
+        JLabel s = new JLabel(subtitle);
+        s.setBounds(30, 40, 600, 18);
+        s.setFont(new Font("Segoe UI", Font.PLAIN, 12));
+        s.setForeground(new Color(178, 235, 242));
+        header.add(t); header.add(s);
+        panel.add(header);
+        return header;
+    }
+
+    // ══════════════════════════════════════════
+    //  TAB 1 – ACCOUNT MANAGEMENT
+    // ══════════════════════════════════════════
+    private static void setupAccountsTab(JPanel panel) {
+        makeHeader(panel, "Quản Lý Tài Khoản", "Account Management");
+
+        JPanel card = whiteCard(20, 85, 940, 240);
+        panel.add(card);
+
+        Font lf = new Font("Segoe UI", Font.BOLD, 11);
+        Color lc = TEXT_LIGHT;
+
+        card.add(label("ACCOUNT ID", 20, 18, 120, 18, lf, lc));
+        JTextField tId = styledTF(); tId.setBounds(20, 38, 180, 32); tId.setText("NET" + accIdSeq[0]); tId.setEditable(false);
+        tId.setBackground(new Color(248, 249, 250));
+        card.add(tId);
+
+        card.add(label("USERNAME", 220, 18, 120, 18, lf, lc));
+        JTextField tUser = styledTF(); tUser.setBounds(220, 38, 180, 32);
+        card.add(tUser);
+
+        card.add(label("PASSWORD", 420, 18, 120, 18, lf, lc));
+        JPasswordField tPass = new JPasswordField(); tPass.setBounds(420, 38, 180, 32); styleInputField(tPass);
+        card.add(tPass);
+
+        card.add(label("INITIAL BALANCE ($)", 620, 18, 180, 18, lf, lc));
+        JTextField tBal = styledTF(); tBal.setBounds(620, 38, 150, 32); tBal.setText("0");
+        card.add(tBal);
+
+        card.add(label("STATUS", 20, 88, 120, 18, lf, lc));
+        JComboBox<String> cbStatus = styledCombo(new String[]{"Active","Suspended","Banned"});
+        cbStatus.setBounds(20, 108, 180, 32);
+        card.add(cbStatus);
+
+        card.add(label("NOTE / EMAIL", 220, 88, 180, 18, lf, lc));
+        JTextField tNote = styledTF(); tNote.setBounds(220, 108, 380, 32);
+        card.add(tNote);
+
+        // Buttons
+        JButton bAdd   = accentBtn("＋  Add Account", C_GREEN,  20,  165, 160, 38);
+        JButton bEdit  = accentBtn("✎  Save Edit",    C_BLUE,   195, 165, 140, 38); bEdit.setEnabled(false);
+        JButton bDel   = accentBtn("✕  Delete",       C_RED,    350, 165, 120, 38);
+        JButton bClear = accentBtn("↺  Clear",        new Color(149,165,166), 485, 165, 120, 38);
+        card.add(bAdd); card.add(bEdit); card.add(bDel); card.add(bClear);
+
+        // Table
+        JTable table = new JTable(accountModel);
+        styleModernTable(table);
+        JScrollPane scroll = new JScrollPane(table);
+        scroll.setBounds(20, 340, 940, 350);
+        stylizeScrollPane(scroll);
+        panel.add(scroll);
+
+        // ── Listeners ──
+        bAdd.addActionListener(e -> {
+            String user = tUser.getText().trim();
+            String pass = new String(tPass.getPassword()).trim();
+            if (user.isEmpty() || pass.isEmpty()) { warn(panel, "Username and Password are required!"); return; }
+            for (int i = 0; i < accountModel.getRowCount(); i++) {
+                if (accountModel.getValueAt(i,1).toString().equalsIgnoreCase(user)) {
+                    warn(panel, "Username '" + user + "' already exists!"); return;
+                }
+            }
+            double bal = parseDouble(tBal.getText(), 0);
+            accountModel.addRow(new Object[]{tId.getText(), user, pass, bal, cbStatus.getSelectedItem(), tNote.getText().trim()});
+            accIdSeq[0]++;
+            ok(panel, "Account created successfully!");
+            bClear.doClick();
+        });
+
+        table.addMouseListener(new MouseAdapter() {
+            public void mouseClicked(MouseEvent e) {
+                int r = table.getSelectedRow();
+                if (r < 0) return;
+                tId.setText(accountModel.getValueAt(r,0).toString());
+                tUser.setText(accountModel.getValueAt(r,1).toString());
+                tPass.setText(accountModel.getValueAt(r,2).toString());
+                tBal.setText(accountModel.getValueAt(r,3).toString());
+                cbStatus.setSelectedItem(accountModel.getValueAt(r,4).toString());
+                tNote.setText(accountModel.getValueAt(r,5).toString());
+                bAdd.setEnabled(false); bEdit.setEnabled(true);
+                bClear.setText("✕  Cancel"); bClear.setBackground(C_ORANGE);
+            }
+        });
+
+        bEdit.addActionListener(e -> {
+            int r = table.getSelectedRow();
+            if (r < 0) { warn(panel, "Select an account first."); return; }
+            String user = tUser.getText().trim();
+            if (user.isEmpty()) { warn(panel, "Username cannot be empty!"); return; }
+            accountModel.setValueAt(user, r, 1);
+            accountModel.setValueAt(new String(tPass.getPassword()), r, 2);
+            accountModel.setValueAt(parseDouble(tBal.getText(), 0), r, 3);
+            accountModel.setValueAt(cbStatus.getSelectedItem(), r, 4);
+            accountModel.setValueAt(tNote.getText().trim(), r, 5);
+            ok(panel, "Account updated.");
+            bClear.doClick();
+        });
+
+        bDel.addActionListener(e -> {
+            int r = table.getSelectedRow();
+            if (r < 0) { warn(panel, "Select an account to delete."); return; }
+            if (JOptionPane.showConfirmDialog(panel,
+                    "Delete account '" + accountModel.getValueAt(r,1) + "'?",
+                    "Confirm", JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) {
+                accountModel.removeRow(r);
+                bClear.doClick();
+            }
+        });
+
+        bClear.addActionListener(e -> {
+            tId.setText("NET" + accIdSeq[0]);
+            tUser.setText(""); tPass.setText(""); tBal.setText("0"); tNote.setText("");
+            cbStatus.setSelectedIndex(0);
+            bAdd.setEnabled(true); bEdit.setEnabled(false);
+            table.clearSelection();
+            bClear.setText("↺  Clear"); bClear.setBackground(new Color(149,165,166));
+        });
+    }
+
+    // ══════════════════════════════════════════
+    //  TAB 2 – TOP-UP / BALANCE
+    // ══════════════════════════════════════════
+    private static void setupTopUpTab(JPanel panel) {
+        makeHeader(panel, "Nạp Tiền / Điều Chỉnh", "Top-Up / Balance Adjustment");
+
+        JPanel card = whiteCard(20, 85, 940, 185);
+        panel.add(card);
+
+        Font lf = new Font("Segoe UI", Font.BOLD, 11);
+        Color lc = TEXT_LIGHT;
+
+        card.add(label("SEARCH ACCOUNT", 20, 18, 200, 18, lf, lc));
+        JTextField tSearch = styledTF(); tSearch.setBounds(20, 38, 220, 32);
+        card.add(tSearch);
+
+        card.add(label("SELECT ACCOUNT", 260, 18, 180, 18, lf, lc));
+        JComboBox<String> cbAcc = new JComboBox<>();
+        cbAcc.setBounds(260, 38, 220, 32);
+        styleComboBox(cbAcc);
+        card.add(cbAcc);
+
+        card.add(label("CURRENT BALANCE ($)", 500, 18, 200, 18, lf, lc));
+        JTextField tCurBal = styledTF(); tCurBal.setBounds(500, 38, 160, 32); tCurBal.setEditable(false);
+        tCurBal.setFont(new Font("Segoe UI", Font.BOLD, 16)); tCurBal.setForeground(C_GREEN);
+        tCurBal.setBackground(new Color(248, 249, 250));
+        card.add(tCurBal);
+
+        card.add(label("AMOUNT ($)", 20, 100, 120, 18, lf, lc));
+        JTextField tAmt = styledTF(); tAmt.setBounds(20, 118, 180, 32);
+        card.add(tAmt);
+
+        card.add(label("TYPE", 220, 100, 80, 18, lf, lc));
+        JComboBox<String> cbType = styledCombo(new String[]{"Top-Up","Deduct","Refund"});
+        cbType.setBounds(220, 118, 130, 32);
+        card.add(cbType);
+
+        card.add(label("NOTE", 370, 100, 80, 18, lf, lc));
+        JTextField tNote = styledTF(); tNote.setBounds(370, 118, 220, 32);
+        card.add(tNote);
+
+        JButton bConfirm = accentBtn("✔  Confirm", C_TEAL, 610, 112, 150, 40);
+        card.add(bConfirm);
+
+        JTable txTable = new JTable(txModel);
+        styleModernTable(txTable);
+        JScrollPane scroll = new JScrollPane(txTable);
+        scroll.setBounds(20, 285, 940, 395);
+        stylizeScrollPane(scroll);
+        panel.add(scroll);
+
+        Runnable refreshCombo = () -> {
+            String search = tSearch.getText().trim().toLowerCase();
+            cbAcc.removeAllItems();
+            for (int i = 0; i < accountModel.getRowCount(); i++) {
+                String id   = accountModel.getValueAt(i,0).toString();
+                String user = accountModel.getValueAt(i,1).toString();
+                if (search.isEmpty() || user.toLowerCase().contains(search) || id.toLowerCase().contains(search))
+                    cbAcc.addItem(id + " | " + user);
+            }
+            if (cbAcc.getItemCount() == 0) cbAcc.addItem("-- no accounts --");
+        };
+
+        tSearch.getDocument().addDocumentListener(new DocumentListener() {
+            public void insertUpdate(DocumentEvent e)  { refreshCombo.run(); }
+            public void removeUpdate(DocumentEvent e)  { refreshCombo.run(); }
+            public void changedUpdate(DocumentEvent e) { refreshCombo.run(); }
+        });
+
+        cbAcc.addActionListener(e -> {
+            if (cbAcc.getSelectedItem() == null) return;
+            String sel = cbAcc.getSelectedItem().toString();
+            if (!sel.contains("|")) { tCurBal.setText(""); return; }
+            String id = sel.split("\\|")[0].trim();
+            for (int i = 0; i < accountModel.getRowCount(); i++) {
+                if (accountModel.getValueAt(i,0).toString().equals(id)) {
+                    tCurBal.setText(accountModel.getValueAt(i,3).toString());
+                    return;
+                }
+            }
+        });
+
+        bConfirm.addActionListener(e -> {
+            if (cbAcc.getSelectedItem() == null || !cbAcc.getSelectedItem().toString().contains("|")) {
+                warn(panel, "Please select a valid account."); return;
+            }
+            double amt = parseDouble(tAmt.getText(), -1);
+            if (amt <= 0) { warn(panel, "Enter a valid positive amount."); return; }
+            String sel = cbAcc.getSelectedItem().toString();
+            String accId = sel.split("\\|")[0].trim();
+            String accName = sel.split("\\|")[1].trim();
+            for (int i = 0; i < accountModel.getRowCount(); i++) {
+                if (accountModel.getValueAt(i,0).toString().equals(accId)) {
+                    double cur = parseDouble(accountModel.getValueAt(i,3).toString(), 0);
+                    String type = cbType.getSelectedItem().toString();
+                    double after;
+                    if (type.equals("Top-Up") || type.equals("Refund")) after = cur + amt;
+                    else {
+                        if (amt > cur) { warn(panel, "Insufficient balance to deduct!"); return; }
+                        after = cur - amt;
+                    }
+                    after = Math.round(after * 100) / 100.0;
+                    accountModel.setValueAt(after, i, 3);
+                    txModel.insertRow(0, new Object[]{
+                            LocalDateTime.now().format(DT_FMT), accName, type,
+                            (type.equals("Deduct") ? "-" : "+") + amt, after, currentCashier
+                    });
+                    tCurBal.setText(String.valueOf(after));
+                    tAmt.setText(""); tNote.setText("");
+                    ok(panel, "Transaction successful! New balance: $" + after);
+                    return;
+                }
+            }
+        });
+
+        refreshCombo.run();
+    }
+
+    // ══════════════════════════════════════════
+    //  TAB 3 – PC / COMPUTER MANAGEMENT
+    // ══════════════════════════════════════════
+    private static void setupPCsTab(JPanel panel) {
+        makeHeader(panel, "Quản Lý Máy Tính", "PC Session Control");
+
+        JPanel card = whiteCard(20, 85, 940, 155);
+        panel.add(card);
+
+        Font lf = new Font("Segoe UI", Font.BOLD, 11);
+        Color lc = TEXT_LIGHT;
+
+        card.add(label("SELECT PC", 20, 18, 100, 18, lf, lc));
+        JComboBox<String> cbPC = new JComboBox<>();
+        for (int i = 1; i <= 20; i++) cbPC.addItem("PC-" + String.format("%02d", i));
+        cbPC.setBounds(20, 38, 120, 32);
+        styleComboBox(cbPC);
+        card.add(cbPC);
+
+        card.add(label("ACCOUNT USERNAME", 165, 18, 180, 18, lf, lc));
+        JTextField tAccUser = styledTF(); tAccUser.setBounds(165, 38, 200, 32);
+        card.add(tAccUser);
+
+        card.add(label("RATE ($/hr)", 385, 18, 120, 18, lf, lc));
+        JComboBox<String> cbRate = styledCombo(new String[]{"1.0","1.5","2.0","2.5","3.0"});
+        cbRate.setBounds(385, 38, 100, 32);
+        card.add(cbRate);
+
+        JButton bStart = accentBtn("▶  Start", C_GREEN,  510, 30, 120, 38);
+        JButton bStop  = accentBtn("■  End",   C_RED,    645, 30, 120, 38);
+        JButton bCheck = accentBtn("？Balance", C_BLUE,  780, 30, 130, 38);
+        card.add(bStart); card.add(bStop); card.add(bCheck);
+
+        JLabel lStatus = new JLabel("Select a PC and click 'Start' to begin a session.");
+        lStatus.setBounds(20, 88, 880, 28);
+        lStatus.setFont(new Font("Segoe UI", Font.ITALIC, 12));
+        lStatus.setForeground(C_TEAL);
+        card.add(lStatus);
+
+        JTable pcTable = new JTable(pcModel);
+        styleModernTable(pcTable);
+        JScrollPane scroll = new JScrollPane(pcTable);
+        scroll.setBounds(20, 255, 940, 430);
+        stylizeScrollPane(scroll);
+        panel.add(scroll);
+
+        bStart.addActionListener(e -> {
+            String pc = cbPC.getSelectedItem().toString();
+            String user = tAccUser.getText().trim();
+            if (user.isEmpty()) { warn(panel, "Enter the account username."); return; }
+            int accRow = findAccount(user);
+            if (accRow < 0) { warn(panel, "Account '" + user + "' not found."); return; }
+            if (!"Active".equals(accountModel.getValueAt(accRow, 4).toString())) {
+                warn(panel, "Account is not Active!"); return;
+            }
+            int pcRow = findPCRow(pc);
+            if (pcRow < 0) return;
+            if ("In Use".equals(pcModel.getValueAt(pcRow, 5).toString())) {
+                warn(panel, pc + " is already in use!"); return;
+            }
+            pcModel.setValueAt(user, pcRow, 1);
+            pcModel.setValueAt(LocalDateTime.now().format(DT_FMT), pcRow, 2);
+            pcModel.setValueAt(0, pcRow, 3);
+            pcModel.setValueAt(0.0, pcRow, 4);
+            pcModel.setValueAt("In Use", pcRow, 5);
+            lStatus.setText(pc + " started for '" + user + "' at " + LocalDateTime.now().format(T_FMT));
+        });
+
+        bStop.addActionListener(e -> {
+            String pc = cbPC.getSelectedItem().toString();
+            int pcRow = findPCRow(pc);
+            if (pcRow < 0) return;
+            if (!"In Use".equals(pcModel.getValueAt(pcRow, 5).toString())) {
+                warn(panel, pc + " is not in use."); return;
+            }
+            String startStr = pcModel.getValueAt(pcRow, 2).toString();
+            String user = pcModel.getValueAt(pcRow, 1).toString();
+            double rate = parseDouble(cbRate.getSelectedItem().toString(), 1.0);
+            long minutes = 0;
+            try {
+                LocalDateTime start = LocalDateTime.parse(startStr, DT_FMT);
+                minutes = java.time.Duration.between(start, LocalDateTime.now()).toMinutes();
+                if (minutes < 1) minutes = 1;
+            } catch (Exception ignored) { minutes = 60; }
+            double cost = Math.round((minutes / 60.0) * rate * 100) / 100.0;
+            int accRow = findAccount(user);
+            double balance = 0;
+            if (accRow >= 0) {
+                balance = parseDouble(accountModel.getValueAt(accRow, 3).toString(), 0);
+                if (balance < cost) {
+                    int confirm = JOptionPane.showConfirmDialog(panel,
+                            "Balance insufficient ($" + balance + " < $" + cost + "). End session anyway?",
+                            "Warning", JOptionPane.YES_NO_OPTION, JOptionPane.WARNING_MESSAGE);
+                    if (confirm != JOptionPane.YES_OPTION) return;
+                    cost = balance;
+                }
+                double after = Math.round((balance - cost) * 100) / 100.0;
+                accountModel.setValueAt(after, accRow, 3);
+                txModel.insertRow(0, new Object[]{
+                        LocalDateTime.now().format(DT_FMT), user, "Deduct",
+                        "-" + cost, after, "PC-System"
+                });
+            }
+            pcModel.setValueAt(minutes, pcRow, 3);
+            pcModel.setValueAt(cost, pcRow, 4);
+            pcModel.setValueAt("Available", pcRow, 5);
+            pcModel.setValueAt("-", pcRow, 1);
+            pcModel.setValueAt("-", pcRow, 2);
+            lStatus.setText(pc + " ended. Duration: " + minutes + " min | Cost: $" + cost);
+            ok(panel, "Session ended!\nDuration: " + minutes + " min\nCost: $" + cost + "\nRemaining: $" + (accRow >= 0 ? accountModel.getValueAt(accRow,3) : "N/A"));
+        });
+
+        bCheck.addActionListener(e -> {
+            String user = tAccUser.getText().trim();
+            if (user.isEmpty()) { warn(panel, "Enter a username to check."); return; }
+            int r = findAccount(user);
+            if (r < 0) { warn(panel, "Account not found."); return; }
+            JOptionPane.showMessageDialog(panel,
+                    "Account: " + user + "\nBalance: $" + accountModel.getValueAt(r,3) +
+                            "\nStatus: " + accountModel.getValueAt(r,4),
+                    "Balance Info", JOptionPane.INFORMATION_MESSAGE);
+        });
+    }
+
+    // ══════════════════════════════════════════
+    //  TAB 4 – ADVANCED SEARCH
+    // ══════════════════════════════════════════
+    private static void setupSearchTab(JPanel panel) {
+        makeHeader(panel, "Tìm Kiếm Tài Khoản", "Advanced Search & Filter");
+
+        JPanel filterCard = whiteCard(20, 85, 940, 95);
+        panel.add(filterCard);
+
+        Font lf = new Font("Segoe UI", Font.BOLD, 11);
+        Color lc = TEXT_LIGHT;
+
+        filterCard.add(label("KEYWORD", 20, 14, 140, 18, lf, lc));
+        JTextField tKey = styledTF(); tKey.setBounds(20, 34, 220, 32);
+        filterCard.add(tKey);
+
+        filterCard.add(label("STATUS", 260, 14, 100, 18, lf, lc));
+        JComboBox<String> cbSts = styledCombo(new String[]{"All","Active","Suspended","Banned"});
+        cbSts.setBounds(260, 34, 150, 32);
+        filterCard.add(cbSts);
+
+        filterCard.add(label("BALANCE RANGE ($)", 430, 14, 160, 18, lf, lc));
+        JTextField tMin = styledTF(); tMin.setBounds(430, 34, 80, 32); tMin.setText("0");
+        filterCard.add(tMin);
+        filterCard.add(label("–", 518, 42, 12, 18, new Font("Segoe UI", Font.PLAIN, 14), TEXT_MAIN));
+        JTextField tMax = styledTF(); tMax.setBounds(530, 34, 80, 32); tMax.setText("9999");
+        filterCard.add(tMax);
+
+        JButton bReset = accentBtn("↺  Reset", new Color(149,165,166), 800, 28, 110, 36);
+        filterCard.add(bReset);
+
+        JTable fTable = new JTable(accountModel);
+        styleModernTable(fTable);
+        TableRowSorter<DefaultTableModel> sorter = new TableRowSorter<>(accountModel);
+        fTable.setRowSorter(sorter);
+        JScrollPane scroll = new JScrollPane(fTable);
+        scroll.setBounds(20, 195, 940, 490);
+        stylizeScrollPane(scroll);
+        panel.add(scroll);
+
+        Runnable applyFilter = () -> {
+            List<RowFilter<Object,Object>> filters = new ArrayList<>();
+            String key = tKey.getText().trim();
+            if (!key.isEmpty()) filters.add(RowFilter.regexFilter("(?i)" + key, 0, 1, 5));
+            if (!cbSts.getSelectedItem().toString().equals("All"))
+                filters.add(RowFilter.regexFilter("(?i)" + cbSts.getSelectedItem(), 4));
+            double mn = parseDouble(tMin.getText(), 0);
+            double mx = parseDouble(tMax.getText(), 9999);
+            filters.add(RowFilter.numberFilter(RowFilter.ComparisonType.AFTER,  mn - 0.01, 3));
+            filters.add(RowFilter.numberFilter(RowFilter.ComparisonType.BEFORE, mx + 0.01, 3));
+            sorter.setRowFilter(filters.isEmpty() ? null : RowFilter.andFilter(filters));
+        };
+
+        DocumentListener dl = new DocumentListener() {
+            public void insertUpdate(DocumentEvent e)  { applyFilter.run(); }
+            public void removeUpdate(DocumentEvent e)  { applyFilter.run(); }
+            public void changedUpdate(DocumentEvent e) { applyFilter.run(); }
+        };
+        tKey.getDocument().addDocumentListener(dl);
+        tMin.getDocument().addDocumentListener(dl);
+        tMax.getDocument().addDocumentListener(dl);
+        cbSts.addActionListener(e -> applyFilter.run());
+        bReset.addActionListener(e -> {
+            tKey.setText(""); cbSts.setSelectedIndex(0); tMin.setText("0"); tMax.setText("9999");
+            sorter.setRowFilter(null);
+        });
+    }
+
+    // ══════════════════════════════════════════
+    //  TAB 5 – DASHBOARD (no Total Balance)
+    // ══════════════════════════════════════════
+    private static void setupDashboardTab(JPanel panel, JPanel contentArea) {
+        makeHeader(panel, "Tổng Quan Hệ Thống", "Overview Dashboard");
+
+        // 3 stat cards — use statCardWithRef for direct label references
+        Object[] rTotal   = statCardWithRef("Tổng Tài Khoản", "Total Accounts", "0", C_BLUE);
+        Object[] rActive  = statCardWithRef("Đang Hoạt Động", "Active",         "0", C_GREEN);
+        Object[] rPCsUsed = statCardWithRef("Máy Đang Dùng",  "PCs In Use",     "0", C_PURPLE);
+
+        JPanel cTotal   = (JPanel) rTotal[0];   cTotal.setBounds(20,  90, 290, 130); panel.add(cTotal);
+        JPanel cActive  = (JPanel) rActive[0];  cActive.setBounds(330, 90, 290, 130); panel.add(cActive);
+        JPanel cPCsUsed = (JPanel) rPCsUsed[0]; cPCsUsed.setBounds(640, 90, 290, 130); panel.add(cPCsUsed);
+
+        JLabel lTotal   = (JLabel) rTotal[1];
+        JLabel lActive  = (JLabel) rActive[1];
+        JLabel lPCsUsed = (JLabel) rPCsUsed[1];
+
+        // Recent transactions
+        JLabel lRecent = sectionLabel("RECENT TRANSACTIONS");
+        lRecent.setBounds(20, 240, 300, 24);
+        panel.add(lRecent);
+
+        JTable rTable = new JTable(txModel);
+        styleModernTable(rTable);
+        JScrollPane rScroll = new JScrollPane(rTable);
+        rScroll.setBounds(20, 270, 940, 190);
+        stylizeScrollPane(rScroll);
+        panel.add(rScroll);
+
+        JLabel lPCTitle = sectionLabel("PC STATUS SUMMARY");
+        lPCTitle.setBounds(20, 475, 300, 24);
+        panel.add(lPCTitle);
+
+        JTable pTable = new JTable(pcModel);
+        styleModernTable(pTable);
+        JScrollPane pScroll = new JScrollPane(pTable);
+        pScroll.setBounds(20, 505, 940, 175);
+        stylizeScrollPane(pScroll);
+        panel.add(pScroll);
+
+        Timer timer = new Timer();
+        timer.scheduleAtFixedRate(new TimerTask() {
+            public void run() {
+                SwingUtilities.invokeLater(() -> {
+                    // Only refresh if dashboard is visible
+                    if (!panel.isShowing()) return;
+                    int tot = accountModel.getRowCount(), act = 0;
+                    for (int i = 0; i < tot; i++)
+                        if ("Active".equals(accountModel.getValueAt(i,4).toString())) act++;
+                    int pcsUsed = 0;
+                    for (int i = 0; i < pcModel.getRowCount(); i++)
+                        if ("In Use".equals(pcModel.getValueAt(i,5).toString())) pcsUsed++;
+                    lTotal.setText(String.valueOf(tot));
+                    lActive.setText(String.valueOf(act));
+                    lPCsUsed.setText(String.valueOf(pcsUsed));
+                });
+            }
+        }, 0, 1000);
+    }
+
+    // ══════════════════════════════════════════
+    //  HELPERS
+    // ══════════════════════════════════════════
+    private static int findAccount(String username) {
+        for (int i = 0; i < accountModel.getRowCount(); i++)
+            if (accountModel.getValueAt(i,1).toString().equalsIgnoreCase(username)) return i;
+        return -1;
+    }
+
+    private static int findPCRow(String pc) {
+        for (int i = 0; i < pcModel.getRowCount(); i++)
+            if (pcModel.getValueAt(i,0).toString().equals(pc)) return i;
+        return -1;
+    }
+
+    private static double parseDouble(String s, double def) {
+        try { return Double.parseDouble(s.replace("$","").trim()); }
+        catch (Exception e) { return def; }
+    }
+
+    private static void warn(Component parent, String msg) {
+        JOptionPane.showMessageDialog(parent, msg, "Warning", JOptionPane.WARNING_MESSAGE);
+    }
+
+    private static void ok(Component parent, String msg) {
+        JOptionPane.showMessageDialog(parent, msg, "Success", JOptionPane.INFORMATION_MESSAGE);
+    }
+
+    private static JPanel whiteCard(int x, int y, int w, int h) {
+        JPanel p = new JPanel(null);
+        p.setBounds(x, y, w, h);
+        p.setBackground(BG_PANEL);
+        p.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(BORDER_COLOR, 1),
+                BorderFactory.createEmptyBorder(0, 0, 0, 0)));
+        return p;
+    }
+
+    // Returns Object[]{JPanel card, JLabel valueLabel}
+    private static Object[] statCardWithRef(String titleVi, String titleEn, String value, Color accent) {
+        JPanel c = new JPanel(null);
+        c.setBackground(BG_PANEL);
+        c.setBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1));
+
+        JPanel bar = new JPanel();
+        bar.setBounds(0, 0, 6, 130);
+        bar.setBackground(accent);
+        c.add(bar);
+
+        JLabel lEn = new JLabel(titleEn);
+        lEn.setBounds(22, 18, 240, 18);
+        lEn.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        lEn.setForeground(TEXT_LIGHT);
+        c.add(lEn);
+
+        JLabel lVi = new JLabel(titleVi);
+        lVi.setBounds(22, 36, 240, 14);
+        lVi.setFont(new Font("Segoe UI", Font.PLAIN, 10));
+        lVi.setForeground(new Color(180, 190, 200));
+        c.add(lVi);
+
+        JLabel lv = new JLabel(value);
+        lv.setBounds(22, 55, 240, 60);
+        lv.setFont(new Font("Segoe UI", Font.BOLD, 48));
+        lv.setForeground(TEXT_MAIN);
+        c.add(lv);
+
+        return new Object[]{c, lv};
+    }
+
+    private static JPanel statCard(String titleVi, String titleEn, String value, Color accent) {
+        return (JPanel) statCardWithRef(titleVi, titleEn, value, accent)[0];
+    }
+
+    private static JLabel sectionLabel(String text) {
+        JLabel l = new JLabel(text);
+        l.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        l.setForeground(TEXT_LIGHT);
+        return l;
+    }
+
+    private static JLabel label(String text, int x, int y, int w, int h, Font f, Color c) {
+        JLabel l = new JLabel(text);
+        l.setBounds(x, y, w, h);
+        l.setFont(f);
+        l.setForeground(c);
+        return l;
+    }
+
+    private static JTextField styledTF() {
+        JTextField f = new JTextField();
+        f.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        f.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(206, 212, 218), 1),
+                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
+        return f;
+    }
+
+    private static void styleInputField(JComponent f) {
+        f.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        f.setBorder(BorderFactory.createCompoundBorder(
+                BorderFactory.createLineBorder(new Color(206, 212, 218), 1),
+                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
+    }
+
+    private static JComboBox<String> styledCombo(String[] items) {
+        JComboBox<String> cb = new JComboBox<>(items);
+        styleComboBox(cb);
+        return cb;
+    }
+
+    private static void styleComboBox(JComboBox<?> cb) {
+        cb.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        cb.setBackground(Color.WHITE);
+        cb.setBorder(BorderFactory.createLineBorder(new Color(206, 212, 218), 1));
+    }
+
+    private static JButton accentBtn(String text, Color bg, int x, int y, int w, int h) {
+        JButton b = new JButton(text) {
+            @Override
+            protected void paintComponent(Graphics g) {
+                Graphics2D g2 = (Graphics2D) g.create();
+                g2.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
+                g2.setColor(getBackground());
+                g2.fillRoundRect(0, 0, getWidth(), getHeight(), 6, 6);
+                g2.dispose();
+                super.paintComponent(g);
+            }
+        };
+        b.setBounds(x, y, w, h);
+        b.setBackground(bg);
+        b.setForeground(Color.WHITE);
+        b.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        b.setFocusPainted(false);
+        b.setBorderPainted(false);
+        b.setContentAreaFilled(false);
+        b.setOpaque(false);
+        b.setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
+        // Hover effect
+        b.addMouseListener(new MouseAdapter() {
+            Color orig = bg;
+            public void mouseEntered(MouseEvent e) {
+                b.setBackground(bg.darker());
+            }
+            public void mouseExited(MouseEvent e) {
+                b.setBackground(orig);
+            }
+        });
+        return b;
+    }
+
+    private static void styleModernTable(JTable t) {
+        t.setRowHeight(34);
+        t.setShowVerticalLines(false);
+        t.setShowHorizontalLines(true);
+        t.setGridColor(new Color(235, 238, 242));
+        t.setSelectionBackground(new Color(22, 160, 133, 40));
+        t.setSelectionForeground(TEXT_MAIN);
+        t.setFont(new Font("Segoe UI", Font.PLAIN, 13));
+        t.setBackground(BG_PANEL);
+        t.setIntercellSpacing(new Dimension(0, 0));
+
+        JTableHeader header = t.getTableHeader();
+        header.setFont(new Font("Segoe UI", Font.BOLD, 12));
+        header.setPreferredSize(new Dimension(0, 38));
+        header.setBackground(TABLE_HEADER);
+        header.setForeground(Color.WHITE);
+        header.setBorder(BorderFactory.createEmptyBorder());
+
+        // Alternating row colors
+        t.setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+            @Override
+            public Component getTableCellRendererComponent(JTable table, Object value,
+                                                           boolean isSelected, boolean hasFocus, int row, int column) {
+                Component c = super.getTableCellRendererComponent(table, value, isSelected, hasFocus, row, column);
+                if (!isSelected) {
+                    c.setBackground(row % 2 == 0 ? BG_PANEL : TABLE_ROW_ALT);
+                    c.setForeground(TEXT_MAIN);
+                }
+                setBorder(BorderFactory.createEmptyBorder(0, 10, 0, 10));
+                return c;
+            }
+        });
+    }
+
+    private static void stylizeScrollPane(JScrollPane sp) {
+        sp.setBorder(BorderFactory.createLineBorder(BORDER_COLOR, 1));
+        sp.getViewport().setBackground(BG_PANEL);
+    }
+}
